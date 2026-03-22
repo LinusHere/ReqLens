@@ -4,21 +4,26 @@
 并在 output/ 下生成 output-req-xxx.md。
 
 用法：
-    python req_agent.py                      # 分析 requirements/ 下全部需求
-    python req_agent.py --req req-001.md     # 只分析指定需求
-    python req_agent.py --model qwen-max     # 指定模型
+    python req_agent.py                          # 分析 requirements/ 下全部本地需求
+    python req_agent.py --req req-001.md         # 分析指定本地需求文件
+    python req_agent.py --req-id REQ-001         # 从飞书多维表格按需求编号读取并分析
+    python req_agent.py --req-id REQ-001 --req-id REQ-002   # 批量分析多个编号
 
-模型配置（环境变量，或项目根目录 .env）：
-    DASHSCOPE_API_KEY      阿里云百炼 API Key，默认使用 compatible-mode 接口
-    OPENAI_API_KEY         其他 OpenAI 兼容服务的 Key
-    OPENAI_BASE_URL        自定义 Base URL（可选）
-    MODEL_NAME             模型名，默认 qwen-plus
+模型配置（.env）：
+    DASHSCOPE_API_KEY / DASHSCOPE_LLM_MODEL / DASHSCOPE_BASE_URL
+
+飞书配置（.env）：
+    FEISHU_APP_ID / FEISHU_APP_SECRET        自建应用凭证（需加入该多维表格，有 bitable 读权限）
+    FEISHU_WIKI_TOKEN 或 FEISHU_BASE_TOKEN   表格定位，二选一
+    FEISHU_FIELD_REQ_ID / _TITLE / _DESC     字段名，默认 需求编号/需求标题/需求描述
+    FEISHU_TABLE_ID                           可选，不填则自动发现含「需求编号」字段的表
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -26,6 +31,8 @@ from langchain.agents import create_agent
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
+
+from feishu_base import FeishuBaseClient, FeishuError
 
 ROOT = Path(__file__).resolve().parent
 REQ_DIR = ROOT / "requirements"
@@ -77,7 +84,23 @@ def save_analysis(filename: str, markdown: str) -> str:
     return f"已写入 {path}，共 {len(markdown)} 字符。"
 
 
-TOOLS = [read_method_knowledge, list_requirements, read_requirement, save_analysis]
+def _feishu_client() -> FeishuBaseClient:
+    if not hasattr(_feishu_client, "cache"):
+        _feishu_client.cache = FeishuBaseClient()
+    return _feishu_client.cache
+
+
+@tool
+def fetch_requirement_from_feishu(req_id: str) -> str:
+    """从飞书多维表格按需求编号读取原始需求。req_id 传需求编号，如 REQ-001。"""
+    try:
+        return _feishu_client().fetch_requirement(req_id)
+    except FeishuError as exc:
+        return f"读取飞书需求失败：{exc}"
+
+
+TOOLS = [read_method_knowledge, list_requirements, read_requirement,
+         fetch_requirement_from_feishu, save_analysis]
 
 
 # ---------------------------------------------------------------- 提示词
@@ -113,7 +136,7 @@ requirements/req-001.md → output/output-req-001.md。
 
 # 工作流程
 1. read_method_knowledge
-2. read_requirement 读取指定需求
+2. 读取原始需求：本地需求用 read_requirement；飞书需求用 fetch_requirement_from_feishu
 3. 完成五步分析与功能点 / 非功能点 / 优先级梳理
 4. save_analysis 写入 output/output-xxx.md
 5. 用一两句话回复写入的文件路径
@@ -155,17 +178,34 @@ def message_text(message: AIMessage) -> str:
     return "".join(parts)
 
 
-def run_one(model: ChatOpenAI, req_path: Path) -> None:
+def _output_stem(text: str) -> str:
+    stem = re.sub(r"[^\w]+", "-", text, flags=re.UNICODE).strip("-_").lower()
+    return stem or "req"
+
+
+def run_one(model: ChatOpenAI, kind: str, value: str) -> None:
     agent = create_agent(model=model, tools=TOOLS, system_prompt=build_system_prompt())
-    task = (
-        f"请对需求文件 {req_path.name} 执行需求实例化分析，"
-        f"并将结果写入 output/output-{req_path.stem}.md。"
-    )
-    target = OUT_DIR / f"output-{req_path.stem}.md"
+    if kind == "feishu":
+        stem = _output_stem(value)
+        task = (
+            f"请先调用 fetch_requirement_from_feishu(req_id=\"{value}\") 读取原始需求，"
+            f"然后执行需求实例化五步法分析，并将结果写入 output/output-{stem}.md。"
+        )
+        label = f"飞书需求 {value}"
+    else:
+        path = REQ_DIR / value
+        stem = path.stem
+        task = (
+            f"请对需求文件 {path.name} 执行需求实例化分析，"
+            f"并将结果写入 output/output-{stem}.md。"
+        )
+        label = path.name
+
+    target = OUT_DIR / f"output-{stem}.md"
     if target.exists():
         target.unlink()
 
-    print(f"\n=== 分析 {req_path.name} ===")
+    print(f"\n=== 分析 {label} ===")
     final_text = ""
     for chunk in agent.stream(
         {"messages": [{"role": "user", "content": task}]},
@@ -219,15 +259,33 @@ def validate(path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="需求实例化 Agent")
     parser.add_argument("--req", action="append", default=None,
-                        help="需求文件名（可多次指定），默认分析 requirements 下全部")
+                        help="本地需求文件名（可多次指定）")
+    parser.add_argument("--req-id", action="append", default=None,
+                        help="飞书多维表格中的需求编号（可多次指定），如 REQ-001")
     args = parser.parse_args()
 
+    sources: list[tuple[str, str]] = []
+    if args.req_id:
+        for rid in args.req_id:
+            sources.append(("feishu", rid))
+    elif args.req:
+        for name in args.req:
+            sources.append(("file", name))
+    else:
+        sources = [("file", p.name) for p in sorted(REQ_DIR.glob("*.md"))]
+
+    if not sources:
+        raise SystemExit("没有可分析的需求：请指定 --req 或 --req-id。")
+
+    # 有飞书来源时先探测一次表结构，及早暴露凭证 / 字段 / 权限问题
+    if any(kind == "feishu" for kind, _ in sources):
+        import json as _json
+        client = FeishuBaseClient()
+        print("飞书表坐标：", _json.dumps(client.describe(), ensure_ascii=False))
+
     model = build_model()
-    names = args.req or sorted(p.name for p in REQ_DIR.glob("*.md"))
-    if not names:
-        raise SystemExit("requirements 目录下没有需求文件。")
-    for name in names:
-        run_one(model, REQ_DIR / name)
+    for kind, value in sources:
+        run_one(model, kind, value)
 
 
 if __name__ == "__main__":
