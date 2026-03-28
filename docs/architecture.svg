@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 720 636" width="100%" height="auto" role="img" aria-label="ReqLens layered architecture" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrL" class="marker" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" />
+    </marker>
+    <style>
+      :root {
+        --surface: #F7F7F8;
+        --surface-muted: #EFEFF2;
+        --text: #171717;
+        --text-muted: #52525B;
+        --border: rgba(23, 23, 23, 0.12);
+        --brand: #0FDC78;
+        --brand-soft: #E5FFF2;
+        --brand-text: #004D26;
+        --font-sans: "SF Pro Text", "PingFang SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        --weight-regular: 400;
+        --weight-medium: 500;
+      }
+      .th { fill: var(--text); font: var(--weight-medium) 14px var(--font-sans); }
+      .ts { fill: var(--text-muted); font: var(--weight-regular) 12px var(--font-sans); }
+      .band { fill: none; stroke: var(--border); stroke-dasharray: 6 6; }
+      .divider { stroke: var(--border); stroke-width: 1; }
+      .node rect { fill: var(--surface-muted); stroke: var(--border); }
+      .node.focus rect { fill: var(--brand-soft); stroke: var(--brand); }
+      .node.focus .th, .node.focus .ts { fill: var(--brand-text); }
+      .arr { stroke: var(--text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+      .marker path { fill: var(--text-muted); }
+    </style>
+  </defs>
+
+  <rect class="band" x="40" y="32" width="640" height="92" rx="12" />
+  <text class="th" x="56" y="68">入口层</text>
+  <text class="ts" x="56" y="92">解析参数，选定数据源</text>
+  <line class="divider" x1="214" y1="44" x2="214" y2="112" />
+  <g class="node">
+    <rect x="222" y="52" width="442" height="52" rx="8" />
+    <text class="th" x="236" y="74">req_agent.py</text>
+    <text class="ts" x="236" y="93">CLI 入口 · --req / --req-id</text>
+  </g>
+
+  <rect class="band" x="40" y="152" width="640" height="92" rx="12" />
+  <text class="th" x="56" y="188">Agent 层</text>
+  <text class="ts" x="56" y="212">工具循环，编排分析</text>
+  <line class="divider" x1="214" y1="164" x2="214" y2="232" />
+  <g class="node focus">
+    <rect x="222" y="172" width="213" height="52" rx="8" />
+    <text class="th" x="236" y="194">LangChain 工具循环</text>
+    <text class="ts" x="236" y="213">create_agent 编排</text>
+  </g>
+  <g class="node focus">
+    <rect x="451" y="172" width="213" height="52" rx="8" />
+    <text class="th" x="465" y="194">5 个 Tool</text>
+    <text class="ts" x="465" y="213">读方法 · 读需求 · 写结果</text>
+  </g>
+
+  <rect class="band" x="40" y="272" width="640" height="92" rx="12" />
+  <text class="th" x="56" y="308">适配层</text>
+  <text class="ts" x="56" y="332">隔离外部数据源细节</text>
+  <line class="divider" x1="214" y1="284" x2="214" y2="352" />
+  <g class="node">
+    <rect x="222" y="292" width="213" height="52" rx="8" />
+    <text class="th" x="236" y="314">feishu_base.py</text>
+    <text class="ts" x="236" y="333">OpenAPI 直连 · 只读</text>
+  </g>
+  <g class="node">
+    <rect x="451" y="292" width="213" height="52" rx="8" />
+    <text class="th" x="465" y="314">requirements/</text>
+    <text class="ts" x="465" y="333">本地需求 markdown</text>
+  </g>
+
+  <rect class="band" x="40" y="392" width="640" height="92" rx="12" />
+  <text class="th" x="56" y="428">模型层</text>
+  <text class="ts" x="56" y="452">推理与文本生成</text>
+  <line class="divider" x1="214" y1="404" x2="214" y2="472" />
+  <g class="node">
+    <rect x="222" y="412" width="442" height="52" rx="8" />
+    <text class="th" x="236" y="434">ChatOpenAI → DashScope</text>
+    <text class="ts" x="236" y="453">OpenAI 兼容接口 · .env 注入凭证</text>
+  </g>
+
+  <rect class="band" x="40" y="512" width="640" height="92" rx="12" />
+  <text class="th" x="56" y="548">输出层</text>
+  <text class="ts" x="56" y="572">落盘并校验完整性</text>
+  <line class="divider" x1="214" y1="524" x2="214" y2="592" />
+  <g class="node">
+    <rect x="222" y="532" width="213" height="52" rx="8" />
+    <text class="th" x="236" y="554">save_analysis</text>
+    <text class="ts" x="236" y="573">路径越权校验后落盘</text>
+  </g>
+  <g class="node">
+    <rect x="451" y="532" width="213" height="52" rx="8" />
+    <text class="th" x="465" y="554">output-req-XXX.md</text>
+    <text class="ts" x="465" y="573">十章节完整性校验</text>
+  </g>
+
+  <path class="arr" d="M360 127 V149" marker-end="url(#arrL)" />
+  <path class="arr" d="M360 247 V269" marker-end="url(#arrL)" />
+  <path class="arr" d="M360 367 V389" marker-end="url(#arrL)" />
+  <path class="arr" d="M360 487 V509" marker-end="url(#arrL)" />
+</svg>

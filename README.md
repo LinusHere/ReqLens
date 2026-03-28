@@ -85,4 +85,6 @@
 所有功能点按优先级排序：SSO登录 > 报销单创建 > 审批操作 > 打款记录 > 报销单查询 > 统计报表（低）
 ```
 
-
+### 三、分层架构
+[架构说明](./docs/architecture.md)
+![alt text](docs/assets/architecture.svg)
