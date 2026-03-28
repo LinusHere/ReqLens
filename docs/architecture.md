@@ -2,7 +2,7 @@
 
 自上而下：入口 → 编排 → 适配 → 模型 → 输出
 
-![alt text](docs/assets/architecture.svg)
+![alt text](assets/architecture.svg)
 
 
 各层职责与边界：
